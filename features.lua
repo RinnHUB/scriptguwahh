@@ -1,4 +1,4 @@
--- [RinnHUB FEATURES]
+-- [RinnHUB FEATURES - FIXED FOR REAL/KRNL]
 -- DO NOT EXECUTE DIRECTLY. LOAD VIA LOADER.LUA
 return function(H, Players, UIS, TS, Http, RS, RunS, Lighting, LP, HUI, conn, inst)
 
@@ -574,11 +574,15 @@ local function miles() local ls = LP:FindFirstChild("leaderstats") local m = ls 
 local function myRoot() local c = LP.Character return c and c:FindFirstChild("HumanoidRootPart") end
 local function commas(n) n = math.floor(tonumber(n) or 0) local s = tostring(math.abs(n)):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "") return (n < 0 and "-$" or "$") .. s end
 local function dist(p) local r = myRoot() return r and p and (p - r.Position).Magnitude or math.huge end
-H.liveRequire = (function()
-local ok, a = pcall(require, RS.Remotes)
-local ok2, net = pcall(require, RS.Shared.Network)
-return ok and ok2 and type(a) == "table" and type(net) == "table" and net.Remotes == a
-end)()
+
+-- ✅ FIX CRITICAL: Pindahkan liveRequire ke task.defer agar tidak crash saat loadstring
+H.liveRequire = false 
+task.defer(function()
+    local ok, a = pcall(require, RS.Remotes)
+    local ok2, net = pcall(require, RS.Shared.Network)
+    H.liveRequire = ok and ok2 and type(a) == "table" and type(net) == "table" and net.Remotes == a
+end)
+
 local function side(fn, ...)
 local args, res, done = table.pack(...), nil, false
 task.spawn(function() res = table.pack(pcall(fn, table.unpack(args, 1, args.n))) done = true end)
@@ -1206,6 +1210,7 @@ end
 do
 local DMG = {"ApplyOverheatDamage", "ApplyBoostDamage", "ApplyOverRevDamage"}
 local real, R = {}, nil
+-- ✅ FIX: Cek liveRequire yang sekarang jalan di background
 if H.liveRequire then pcall(function() R = require(RS.Remotes) end) end
 local function setDamage(on)
 if not R then return end
