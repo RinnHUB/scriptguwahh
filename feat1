@@ -1,0 +1,350 @@
+-- [RinnHUB FEATURES PART 1: UI LIBRARY]
+return function(H, Players, UIS, TS, Http, RS, RunS, Lighting, LP, HUI, conn, inst, loop, S, save)
+
+local C = {}
+local PRESETS = {
+    {name = "RinnHUB", bg = "05070D", side = "090D17", card = "0D1322", stroke = "233358", text = "EAF0FF", muted = "8794B5", primary = "2D6EFF", secondary = "5B9BFF"},
+    {name = "Claude Glass", bg = "141311", side = "1E1C1A", card = "2A2724", stroke = "4A453F", text = "F2EEE6", muted = "9A948A", primary = "D97757", secondary = "F2B880"},
+    {name = "ChatGPT", bg = "0D0D0D", side = "171717", card = "212121", stroke = "3A3A3A", text = "ECECEC", muted = "8E8EA0", primary = "10A37F", secondary = "74AA9C"},
+    {name = "Solara", bg = "0E0B16", side = "161224", card = "201A33", stroke = "3B3157", text = "F1EEFA", muted = "A39BBF", primary = "9D5CFF", secondary = "5B8CFF"},
+    {name = "Discord", bg = "1E1F22", side = "2B2D31", card = "313338", stroke = "45474E", text = "F2F3F5", muted = "B5BAC1", primary = "5865F2", secondary = "EB459E"},
+    {name = "Netflix", bg = "0B0B0B", side = "141414", card = "1F1F1F", stroke = "363636", text = "FFFFFF", muted = "B3B3B3", primary = "E50914", secondary = "B81D24"},
+    {name = "Grok", bg = "000000", side = "0A0A0A", card = "151515", stroke = "2F2F2F", text = "FFFFFF", muted = "8B8B8B", primary = "E7E9EA", secondary = "6E6E6E"},
+}
+local THEME_FILE = "RinnHUBUI.json"
+local TH = {preset = "RinnHUB", glass = 10}
+pcall(function() local t = Http:JSONDecode(readfile(THEME_FILE)) for k, v in pairs(t) do TH[k] = v end end)
+TH.glass = math.clamp(tonumber(TH.glass) or 10, 5, 45)
+local function presetOf(n) for _, p in ipairs(PRESETS) do if p.name == n then return p end end return PRESETS[1] end
+local function hex(h) local ok, c = pcall(Color3.fromHex, tostring(h or "")) return ok and c or nil end
+local function loadTheme()
+    local p = presetOf(TH.preset)
+    for _, k in ipairs({"bg", "side", "card", "stroke", "text", "muted"}) do C[k] = hex(p[k]) end
+    C.clay = hex(TH.primary) or hex(p.primary); C.accent2 = hex(TH.secondary) or hex(p.secondary)
+    C.primary, C.secondary = C.clay, C.accent2
+end
+loadTheme()
+local WHITE = Color3.new(1, 1, 1)
+local function face(w) return Font.new("rbxasset://fonts/families/Montserrat.json", w or Enum.FontWeight.Regular) end
+local MED, SEMI, BOLD = Enum.FontWeight.Medium, Enum.FontWeight.SemiBold, Enum.FontWeight.Bold
+local themed, painters = {}, {}
+local function th(i, prop, role) themed[#themed + 1] = {i, prop, role} i[prop] = C[role] return i end
+local function painter(f) painters[#painters + 1] = f f() return f end
+local grads = {}
+local function accentGrad(parent, rot) local g = inst("UIGradient", {Rotation = rot or 0, Color = ColorSequence.new(C.clay, C.accent2)}, parent) grads[#grads + 1] = g return g end
+local glassParts = {}
+local function glassy(i, extra) glassParts[#glassParts + 1] = {i, extra or 0} i.BackgroundTransparency = math.clamp(TH.glass / 100 + (extra or 0), 0, 0.95) return i end
+local Gui = inst("ScreenGui", {Name = "MLHub" .. math.random(1e5, 1e6), ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 50}, HUI)
+H.insts[#H.insts + 1] = Gui
+local function corner(p, r) inst("UICorner", {CornerRadius = r == "pill" and UDim.new(1, 0) or UDim.new(0, r or 8)}, p) end
+local function stroke(p, c) local s = inst("UIStroke", {Color = c or C.stroke, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Transparency = 0.25}, p) if not c then themed[#themed + 1] = {s, "Color", "stroke"} end return s end
+local function rim(p, t) return inst("UIStroke", {Color = WHITE, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Transparency = t or 0.8}, p) end
+local function liquid(p, strong)
+    p.BackgroundColor3 = WHITE; glassy(p, strong and 0.74 or 0.82)
+    local s = inst("UIStroke", {Color = WHITE, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Transparency = 0}, p)
+    inst("UIGradient", {Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(0.2, 0.72), NumberSequenceKeypoint.new(0.5, 0.86), NumberSequenceKeypoint.new(0.8, 0.72), NumberSequenceKeypoint.new(1, 0.3)})}, s)
+    local sheen = inst("UIGradient", {Rotation = 90, Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 0.45)})}, p)
+    local shine = inst("Frame", {BackgroundColor3 = WHITE, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 1), Size = UDim2.new(1, -18, 0, 1), BackgroundTransparency = 0.45, ZIndex = p.ZIndex}, p)
+    inst("UIGradient", {Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0.3), NumberSequenceKeypoint.new(0.7, 0.3), NumberSequenceKeypoint.new(1, 1)})}, shine)
+    return s, shine, sheen
+end
+local function tween(i, t, props, style, dir) local tw = TS:Create(i, TweenInfo.new(t, style or Enum.EasingStyle.Quint, dir or Enum.EasingDirection.Out), props) tw:Play() return tw end
+local function pressable(b)
+    local sc = inst("UIScale", {}, b)
+    b.MouseButton1Down:Connect(function() tween(sc, 0.08, {Scale = 0.96}) end)
+    b.MouseButton1Up:Connect(function() tween(sc, 0.25, {Scale = 1}, Enum.EasingStyle.Back) end)
+    b.MouseLeave:Connect(function() tween(sc, 0.2, {Scale = 1}) end)
+end
+local function divider(parent, pos, size, vertical)
+    local d = inst("Frame", {BackgroundColor3 = WHITE, BorderSizePixel = 0, Position = pos, Size = size, BackgroundTransparency = 0.55}, parent)
+    inst("UIGradient", {Rotation = vertical and 90 or 0, Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.35), NumberSequenceKeypoint.new(1, 1)})}, d)
+    return d
+end
+local function dragify(handle, frame)
+    local drag, start, pos
+    handle.InputBegan:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then drag, start, pos = true, i.Position, frame.Position end end)
+    conn(UIS.InputChanged, function(i) if drag and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then local d = i.Position - start frame.Position = UDim2.new(pos.X.Scale, pos.X.Offset + d.X, pos.Y.Scale, pos.Y.Offset + d.Y) end end)
+    conn(UIS.InputEnded, function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then drag = false end end)
+end
+local Win = inst("Frame", {Size = UDim2.fromOffset(620, 430), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BorderSizePixel = 0, Active = true, BackgroundColor3 = WHITE}, Gui)
+glassy(Win); corner(Win, 10); rim(Win, 0.8)
+local winGrad = inst("UIGradient", {Rotation = 90}, Win)
+painter(function() winGrad.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, C.bg:Lerp(WHITE, 0.08)), ColorSequenceKeypoint.new(0.45, C.bg:Lerp(WHITE, 0.03)), ColorSequenceKeypoint.new(1, C.bg)}) end)
+local Shadow = inst("ImageLabel", {Image = "rbxassetid://6015897843", ImageColor3 = Color3.new(0, 0, 0), ImageTransparency = 0.78, BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Slice, SliceCenter = Rect.new(49, 49, 450, 450), ZIndex = 0}, Gui)
+do
+    local function syncShadow() Shadow.Visible = Win.Visible; Shadow.Position = UDim2.fromOffset(Win.AbsolutePosition.X - 22, Win.AbsolutePosition.Y - 14); Shadow.Size = UDim2.fromOffset(Win.AbsoluteSize.X + 44, Win.AbsoluteSize.Y + 44) end
+    for _, p in ipairs({"AbsolutePosition", "AbsoluteSize", "Visible"}) do conn(Win:GetPropertyChangedSignal(p), syncShadow) end
+    task.defer(syncShadow)
+end
+local Top = inst("Frame", {Size = UDim2.new(1, 0, 0, 70), BackgroundTransparency = 1}, Win)
+inst("TextLabel", {Text = "RinnHUB", FontFace = face(BOLD), TextSize = 22, TextColor3 = Color3.fromRGB(45, 110, 255), BackgroundTransparency = 1, Position = UDim2.fromOffset(20, 10), Size = UDim2.new(0, 300, 0, 28), TextXAlignment = Enum.TextXAlignment.Left}, Top)
+th(inst("TextLabel", {Text = "Mechanic Legends", FontFace = face(MED), TextSize = 13, BackgroundTransparency = 1, Position = UDim2.fromOffset(20, 38), Size = UDim2.new(0, 300, 0, 18), TextXAlignment = Enum.TextXAlignment.Left}, Top), "TextColor3", "muted")
+local WS = {parts = {}, sizes = {normal = Vector2.new(620, 430), big = Vector2.new(780, 540)}, mode = "normal", min = false, fit = 1, anim = false}
+WS.parts[1] = divider(Win, UDim2.fromOffset(20, 66), UDim2.new(1, -40, 0, 1))
+local fit = inst("UIScale", {}, Win)
+local function refit() local v = workspace.CurrentCamera.ViewportSize; local sz = WS.sizes[WS.mode]; WS.fit = math.clamp(math.min((v.Y - 80) / sz.Y, (v.X - 20) / sz.X), 0.45, 1); if not WS.anim then fit.Scale = WS.fit end end
+refit(); conn(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), refit); dragify(Top, Win)
+do
+    local BLUE = Color3.fromRGB(45, 110, 255)
+    local ctrl = inst("Frame", {BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 14), Size = UDim2.new(0, 0, 0, 28), AutomaticSize = Enum.AutomaticSize.X}, Top)
+    inst("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, ctrl)
+    local function mk(order, glyph, hoverCol)
+        local b = inst("TextButton", {Text = glyph, FontFace = face(BOLD), TextSize = 16, AutoButtonColor = false, BackgroundColor3 = WHITE, BackgroundTransparency = 0.9, BorderSizePixel = 0, Size = UDim2.fromOffset(30, 26), LayoutOrder = order}, ctrl)
+        corner(b, 8); pressable(b); th(b, "TextColor3", "text")
+        b.MouseEnter:Connect(function() tween(b, 0.15, {BackgroundColor3 = hoverCol or WHITE, BackgroundTransparency = hoverCol and 0.15 or 0.78}) end)
+        b.MouseLeave:Connect(function() tween(b, 0.2, {BackgroundColor3 = WHITE, BackgroundTransparency = 0.9}) end)
+        return b
+    end
+    local bigBtn = mk(1, "+"); local minBtn = mk(2, "–"); local closeBtn = mk(3, "×", Color3.fromRGB(232, 65, 65))
+    local function setParts(on) for _, o in ipairs(WS.parts) do o.Visible = on end end
+    local function resizeTo(size, keepTop) local old = Win.AbsoluteSize / math.max(fit.Scale, 0.01); local shift = keepTop and (size.Y - old.Y) / 2 * fit.Scale or 0; tween(Win, 0.35, {Size = UDim2.fromOffset(size.X, size.Y), Position = Win.Position + UDim2.fromOffset(0, shift)}) end
+    closeBtn.Activated:Connect(function() Win.Visible = false end)
+    minBtn.Activated:Connect(function() WS.min = not WS.min; local full = WS.sizes[WS.mode]; if WS.min then setParts(false); resizeTo(Vector2.new(full.X, 64), true) else resizeTo(full, true); task.delay(0.22, function() if not WS.min then setParts(true) end end) end end)
+    bigBtn.Activated:Connect(function() WS.mode = WS.mode == "normal" and "big" or "normal"; refit(); if WS.min then WS.min = false; task.delay(0.22, function() if not WS.min then setParts(true) end end) end; resizeTo(WS.sizes[WS.mode], false); tween(fit, 0.35, {Scale = WS.fit}) end)
+end
+do
+    local function openAnim() local pos = Win.Position; WS.anim = true; fit.Scale = WS.fit * 0.92; Win.Position = pos + UDim2.fromOffset(0, 14); tween(fit, 0.32, {Scale = WS.fit}, Enum.EasingStyle.Back); tween(Win, 0.32, {Position = pos}).Completed:Connect(function() WS.anim = false end) end
+    local ignoreVis = 0
+    local function setVis(v) if Win.Visible ~= v then ignoreVis += 1; Win.Visible = v end end
+    conn(Win:GetPropertyChangedSignal("Visible"), function()
+        if ignoreVis > 0 then ignoreVis -= 1; return end
+        if WS.anim then return end
+        if Win.Visible then openAnim(); return end
+        WS.anim = true; setVis(true); local pos = Win.Position
+        tween(fit, 0.16, {Scale = WS.fit * 0.92}, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        tween(Win, 0.16, {Position = pos + UDim2.fromOffset(0, 14)}, Enum.EasingStyle.Quad, Enum.EasingDirection.In).Completed:Connect(function() setVis(false); Win.Position, fit.Scale = pos, WS.fit; WS.anim = false end)
+    end)
+    task.defer(openAnim)
+end
+local Tog = th(inst("TextButton", {Text = "≡", FontFace = face(SEMI), TextSize = 28, AutoButtonColor = false, Position = UDim2.new(0, 14, 0.5, -26), Size = UDim2.fromOffset(52, 52), Visible = UIS.TouchEnabled and not UIS.KeyboardEnabled}, Gui), "TextColor3", "text")
+corner(Tog, "pill"); liquid(Tog, true); pressable(Tog)
+local togGlow = inst("UIStroke", {Color = C.clay, Thickness = 2, Transparency = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, Tog)
+themed[#themed + 1] = {togGlow, "Color", "clay"}
+conn(Win:GetPropertyChangedSignal("Visible"), function() tween(togGlow, 0.3, {Transparency = Win.Visible and 1 or 0.3}) end)
+dragify(Tog, Tog)
+local togAt; Tog.InputBegan:Connect(function() togAt = Tog.AbsolutePosition end)
+Tog.Activated:Connect(function() if togAt and (Tog.AbsolutePosition - togAt).Magnitude > 6 then return end; Win.Visible = not Win.Visible end)
+H.Tog = Tog
+local Side = inst("ScrollingFrame", {Position = UDim2.fromOffset(0, 76), Size = UDim2.new(0, 164, 1, -150), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y}, Win)
+th(Side, "ScrollBarImageColor3", "stroke")
+inst("UIListLayout", {Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder}, Side)
+inst("UIPadding", {PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6)}, Side)
+th(inst("TextLabel", {Text = "MENU", FontFace = face(MED), TextSize = 11, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 26), LayoutOrder = -1, TextXAlignment = Enum.TextXAlignment.Left}, Side), "TextColor3", "muted").TextTransparency = 0.1
+WS.parts[#WS.parts + 1] = Side; WS.parts[#WS.parts + 1] = divider(Win, UDim2.fromOffset(170, 80), UDim2.new(0, 1, 1, -96), true); WS.parts[#WS.parts + 1] = divider(Win, UDim2.new(0, 20, 1, -70), UDim2.fromOffset(130, 1))
+do
+    local Acc = inst("Frame", {Position = UDim2.new(0, 16, 1, -62), Size = UDim2.fromOffset(150, 48), BackgroundTransparency = 1}, Win)
+    WS.parts[#WS.parts + 1] = Acc
+    local av = inst("ImageLabel", {BackgroundColor3 = WHITE, BackgroundTransparency = 0.92, Size = UDim2.fromOffset(38, 38), Position = UDim2.fromOffset(0, 5), Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(LP.UserId) .. "&w=48&h=48"}, Acc)
+    corner(av, "pill"); rim(av, 0.35)
+    th(inst("TextLabel", {Text = LP.DisplayName, FontFace = face(SEMI), TextSize = 13, BackgroundTransparency = 1, TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.fromOffset(48, 7), Size = UDim2.new(1, -50, 0, 18), TextXAlignment = Enum.TextXAlignment.Left}, Acc), "TextColor3", "text")
+    th(inst("TextLabel", {Text = "@" .. LP.Name, FontFace = face(), TextSize = 10, BackgroundTransparency = 1, TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.fromOffset(48, 25), Size = UDim2.new(1, -50, 0, 14), TextXAlignment = Enum.TextXAlignment.Left}, Acc), "TextColor3", "muted")
+end
+local Pages = inst("Frame", {Position = UDim2.fromOffset(184, 80), Size = UDim2.new(1, -198, 1, -94), BackgroundTransparency = 1}, Win)
+WS.parts[#WS.parts + 1] = Pages
+local UI = {refresh = {}, el = {}, repaint = {}}; local tabs = {}
+local function paintTabs() for _, o in ipairs(tabs) do local on = o.page.Visible; o.btn.TextColor3 = on and C.text or C.muted; o.btn.FontFace = face(on and SEMI or MED); o.bar.Visible = on; o.chev.Visible = on end end
+function UI.tab(name, order)
+    local btn = inst("TextButton", {Text = name, FontFace = face(MED), TextSize = 13, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 34), AutoButtonColor = false, TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = order or #tabs + 1}, Side)
+    inst("UIPadding", {PaddingLeft = UDim.new(0, 8)}, btn)
+    local bar = inst("Frame", {BackgroundColor3 = WHITE, BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, -14, 0.5, 0), Size = UDim2.fromOffset(3, 22), Visible = false}, btn)
+    accentGrad(bar, 90)
+    local chev = th(inst("TextLabel", {Text = "›", FontFace = face(SEMI), TextSize = 18, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, -1), Size = UDim2.fromOffset(16, 20), Visible = false}, btn), "TextColor3", "text")
+    local page = inst("ScrollingFrame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Visible = false}, Pages)
+    th(page, "ScrollBarImageColor3", "stroke")
+    inst("UIListLayout", {Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder}, page)
+    inst("UIPadding", {PaddingLeft = UDim.new(0, 2), PaddingRight = UDim.new(0, 9), PaddingBottom = UDim.new(0, 8), PaddingTop = UDim.new(0, 3)}, page)
+    local t = setmetatable({page = page, btn = btn, bar = bar, chev = chev, n = 0}, {__index = UI.el})
+    local function select()
+        if page.Visible then return end
+        for _, o in ipairs(tabs) do o.page.Visible = false end
+        page.Visible = true; paintTabs(); page.Position = UDim2.fromOffset(0, 12); tween(page, 0.35, {Position = UDim2.new()})
+        bar.Size = UDim2.fromOffset(3, 0); tween(bar, 0.3, {Size = UDim2.fromOffset(3, 22)}, Enum.EasingStyle.Back)
+        chev.Position = UDim2.new(1, -8, 0.5, -1); tween(chev, 0.3, {Position = UDim2.new(1, 0, 0.5, -1)})
+    end
+    btn.MouseButton1Click:Connect(select)
+    btn.MouseEnter:Connect(function() if not page.Visible then tween(btn, 0.15, {TextColor3 = C.text}) end end)
+    btn.MouseLeave:Connect(function() if not page.Visible then tween(btn, 0.2, {TextColor3 = C.muted}) end end)
+    tabs[#tabs + 1] = t
+    if #tabs == 1 then select() else paintTabs() end
+    return t
+end
+local function card(f)
+    f.BackgroundColor3 = WHITE; glassy(f, 0.08); corner(f, 10); rim(f, 0.88)
+    local g = inst("UIGradient", {Rotation = 0}, f)
+    painter(function() g.Color = ColorSequence.new(C.card:Lerp(C.clay, 0.1), C.card) end)
+    f.MouseEnter:Connect(function() tween(f, 0.18, {BackgroundTransparency = math.clamp(TH.glass / 100 + 0.02, 0, 0.95)}) end)
+    f.MouseLeave:Connect(function() tween(f, 0.25, {BackgroundTransparency = math.clamp(TH.glass / 100 + 0.08, 0, 0.95)}) end)
+    return f
+end
+local function row(t, h) t.n += 1; return card(inst("Frame", {Size = UDim2.new(1, 0, 0, h or 40), BorderSizePixel = 0, LayoutOrder = t.n}, t.page)) end
+local function lbl(parent, text) return th(inst("TextLabel", {Text = text, FontFace = face(MED), TextSize = 13, BackgroundTransparency = 1, Position = UDim2.fromOffset(16, 0), Size = UDim2.new(1, -32, 1, 0), TextXAlignment = Enum.TextXAlignment.Left}, parent), "TextColor3", "text") end
+function UI.el:section(text) self.n += 1; local l = th(inst("TextLabel", {Text = string.upper(text), FontFace = face(MED), TextSize = 11, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 24), TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = self.n}, self.page), "TextColor3", "muted"); inst("UIPadding", {PaddingLeft = UDim.new(0, 4), PaddingTop = UDim.new(0, 8)}, l) end
+local function desc(f, l, text, rightPad)
+    if not text then return end
+    l.Position, l.Size = UDim2.fromOffset(16, 7), UDim2.new(1, -rightPad, 0, 18)
+    th(inst("TextLabel", {Text = text, FontFace = face(), TextSize = 11, BackgroundTransparency = 1, TextWrapped = true, Position = UDim2.fromOffset(16, 26), Size = UDim2.new(1, -rightPad, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top}, f), "TextColor3", "muted")
+    f.AutomaticSize = Enum.AutomaticSize.Y; inst("UIPadding", {PaddingBottom = UDim.new(0, 10)}, f)
+end
+function UI.el:toggle(text, key, cb, d)
+    local f = row(self, d and 58); desc(f, lbl(f, text), d, 78)
+    local sw = inst("Frame", {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -16, 0.5, 0), Size = UDim2.fromOffset(42, 24), BorderSizePixel = 0}, f)
+    if d then sw.AnchorPoint, sw.Position = Vector2.new(1, 0), UDim2.new(1, -16, 0, 9) end
+    corner(sw, "pill"); local edge, shine, sheen = liquid(sw); local g = accentGrad(sw, 0)
+    local glow = inst("UIStroke", {Color = C.clay, Thickness = 3, Transparency = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, sw)
+    themed[#themed + 1] = {glow, "Color", "clay"}
+    local knob = inst("Frame", {AnchorPoint = Vector2.new(0, 0.5), Size = UDim2.fromOffset(18, 18), Position = UDim2.new(0, 3, 0.5, 0), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 2}, sw)
+    corner(knob, "pill"); local first = true
+    local function paint()
+        local on = S[key]; sheen.Enabled, g.Enabled, edge.Enabled, shine.Visible = not on, on, not on, not on
+        local t = first and 0 or 0.22
+        tween(sw, t, {BackgroundTransparency = on and 0 or math.clamp(TH.glass / 100 + 0.82, 0, 0.95)}); tween(glow, t + 0.1, {Transparency = on and 0.6 or 1})
+        if not first then tween(knob, 0.1, {Size = UDim2.fromOffset(24, 18)}).Completed:Connect(function() tween(knob, 0.18, {Size = UDim2.fromOffset(18, 18)}) end) end
+        tween(knob, t + 0.06, {Position = on and UDim2.new(0, 21, 0.5, 0) or UDim2.new(0, 3, 0.5, 0)}); first = false
+    end
+    inst("TextButton", {Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1)}, f).MouseButton1Click:Connect(function() S[key] = not S[key]; paint(); if cb then cb(S[key]) end end)
+    paint(); UI.refresh[#UI.refresh + 1] = function() paint(); if cb then cb(S[key]) end end; UI.repaint[#UI.repaint + 1] = paint
+end
+function UI.el:slider(text, key, min, max, step, cb, d, store)
+    store = store or S; local dy = d and 26 or 0; local f = row(self, 56 + dy); local l = lbl(f, text); l.Size = UDim2.new(1, -32, 0, 32); desc(f, l, d, 100)
+    local val = th(inst("TextLabel", {FontFace = face(SEMI), TextSize = 13, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 0), Size = UDim2.fromOffset(80, 32), TextXAlignment = Enum.TextXAlignment.Right}, f), "TextColor3", "text")
+    local bar = inst("Frame", {Position = UDim2.new(0, 16, 0, 38 + dy), Size = UDim2.new(1, -32, 0, 4), BackgroundColor3 = WHITE, BackgroundTransparency = 0.86, BorderSizePixel = 0}, f)
+    corner(bar, "pill"); local fill = inst("Frame", {Size = UDim2.fromScale(0, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0}, bar); corner(fill, "pill"); accentGrad(fill, 0)
+    local knob = inst("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(1, 0.5), Size = UDim2.fromOffset(14, 14), BackgroundColor3 = WHITE, BorderSizePixel = 0}, fill); corner(knob, "pill")
+    themed[#themed + 1] = {inst("UIStroke", {Color = C.clay, Thickness = 3, Transparency = 0.55}, knob), "Color", "clay"}
+    local hit = inst("TextButton", {Text = "", BackgroundTransparency = 1, Position = UDim2.new(0, 8, 0, 28 + dy), Size = UDim2.new(1, -16, 0, 22)}, f)
+    local function paint() fill.Size = UDim2.fromScale(math.clamp((store[key] - min) / (max - min), 0, 1), 1); val.Text = tostring(store[key]) end
+    local dragging = false
+    local function set(x) local a = math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1); local v = math.floor((min + (max - min) * a) / step + 0.5) * step; if step < 1 then v = tonumber(string.format("%.2f", v)) end; store[key] = v; paint(); if cb then cb(v) end end
+    hit.MouseButton1Down:Connect(function(x) dragging = true; set(x) end)
+    conn(UIS.InputChanged, function(i) if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then set(i.Position.X) end end)
+    conn(UIS.InputEnded, function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then dragging = false end end)
+    paint(); UI.refresh[#UI.refresh + 1] = paint; return paint
+end
+function UI.el:choice(text, key, opts, cb, d, store)
+    store = store or S; local f = row(self, d and 58); desc(f, lbl(f, text), d, 156)
+    local b = th(inst("TextButton", {FontFace = face(MED), TextSize = 12, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, 0), Size = UDim2.fromOffset(132, 26), AutoButtonColor = false}, f), "TextColor3", "text")
+    if d then b.AnchorPoint, b.Position = Vector2.new(1, 0), UDim2.new(1, -14, 0, 8) end
+    corner(b, "pill"); liquid(b); pressable(b)
+    local function paint() b.Text = tostring(store[key]) .. " ›" end
+    b.MouseButton1Click:Connect(function() local i = table.find(opts, store[key]) or 0; store[key] = opts[i % #opts + 1]; paint(); if cb then cb(store[key]) end end)
+    paint(); UI.refresh[#UI.refresh + 1] = paint; return paint
+end
+function UI.el:button(text, fn, d)
+    self.n += 1
+    local b = th(inst("TextButton", {Text = d and (text .. "\n<font size=\"11\" transparency=\"0.4\">" .. d .. "</font>") or text, RichText = true, FontFace = face(SEMI), TextSize = 13, Size = UDim2.new(1, 0, 0, d and 50 or 38), AutoButtonColor = false, LayoutOrder = self.n}, self.page), "TextColor3", "text")
+    corner(b, "pill"); liquid(b, true); pressable(b)
+    b.MouseEnter:Connect(function() tween(b, 0.18, {BackgroundTransparency = math.clamp(TH.glass / 100 + 0.62, 0, 0.95)}) end)
+    b.MouseLeave:Connect(function() tween(b, 0.25, {BackgroundTransparency = math.clamp(TH.glass / 100 + 0.74, 0, 0.95)}) end)
+    b.MouseButton1Click:Connect(function() task.spawn(fn) end)
+    return b
+end
+function UI.el:input(text, placeholder, cb)
+    local f = row(self); lbl(f, text)
+    local box = th(th(inst("TextBox", {PlaceholderText = placeholder, Text = "", FontFace = face(MED), TextSize = 12, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, 0), Size = UDim2.fromOffset(170, 26), ClearTextOnFocus = false}, f), "TextColor3", "text"), "PlaceholderColor3", "muted")
+    corner(box, "pill"); liquid(box)
+    box.FocusLost:Connect(function(enter) if cb then cb(box.Text, enter) end end)
+    return box
+end
+function UI.el:label(text)
+    self.n += 1
+    local f = card(inst("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BorderSizePixel = 0, LayoutOrder = self.n}, self.page))
+    inst("UIPadding", {PaddingTop = UDim.new(0, 11), PaddingBottom = UDim.new(0, 11), PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 16)}, f)
+    local l = th(inst("TextLabel", {Text = text, RichText = true, FontFace = face(), TextSize = 13, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, LineHeight = 1.2}, f), "TextColor3", "text")
+    return function(s) l.Text = s end
+end
+function UI.el:list(h)
+    local f = row(self, h)
+    local sc = th(inst("ScrollingFrame", {Size = UDim2.new(1, -10, 1, -10), Position = UDim2.fromOffset(5, 5), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y}, f), "ScrollBarImageColor3", "stroke")
+    inst("UIListLayout", {Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder}, sc)
+    return sc
+end
+local function listItem(sc, text, btnText, fn, order)
+    local f = inst("Frame", {Size = UDim2.new(1, -6, 0, 32), BorderSizePixel = 0, LayoutOrder = order or 0, BackgroundColor3 = WHITE, BackgroundTransparency = 0.94}, sc)
+    corner(f, 8); th(inst("TextLabel", {Text = text, FontFace = face(), TextSize = 12, BackgroundTransparency = 1, Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -100, 1, 0), TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd}, f), "TextColor3", "text")
+    if btnText then local b = th(inst("TextButton", {Text = btnText, FontFace = face(SEMI), TextSize = 12, BackgroundColor3 = WHITE, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -5, 0.5, 0), Size = UDim2.fromOffset(80, 24), AutoButtonColor = true}, f), "TextColor3", "bg"); corner(b, "pill"); accentGrad(b, 0); b.MouseButton1Click:Connect(function() task.spawn(fn) end) end
+    return f
+end
+local Toasts = inst("Frame", {AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 70), Size = UDim2.fromOffset(420, 500), BackgroundTransparency = 1}, Gui)
+inst("UIListLayout", {Padding = UDim.new(0, 10), HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder}, Toasts)
+local toastN = 0
+local function toastCard(title, text, col)
+    toastN += 1
+    local holder = inst("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = -toastN}, Toasts)
+    local f = inst("Frame", {Size = UDim2.new(1, 0, 0, 0), Position = UDim2.fromOffset(0, -20), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0}, holder)
+    corner(f, 12); local st = rim(f, 0.82)
+    inst("UIGradient", {Rotation = 90, Color = ColorSequence.new(C.bg:Lerp(WHITE, 0.14), C.bg)}, f)
+    inst("UIPadding", {PaddingTop = UDim.new(0, 13), PaddingBottom = UDim.new(0, 14), PaddingLeft = UDim.new(0, 44), PaddingRight = UDim.new(0, 18)}, f)
+    local dot = inst("Frame", {Size = UDim2.fromOffset(10, 10), Position = UDim2.fromOffset(-26, 5), BackgroundColor3 = col or C.clay, BorderSizePixel = 0}, f); corner(dot, "pill")
+    inst("UIStroke", {Color = col or C.clay, Thickness = 3, Transparency = 0.6}, dot)
+    local lbl = inst("TextLabel", {Text = "<b>" .. title .. "</b>\n" .. text, RichText = true, FontFace = face(), TextSize = 17, LineHeight = 1.1, TextColor3 = C.text, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left}, f)
+    tween(f, 0.4, {Position = UDim2.new(), BackgroundTransparency = math.clamp(TH.glass / 100, 0, 0.6)}, Enum.EasingStyle.Back)
+    local closed = false
+    local function close()
+        if closed then return end; closed = true
+        tween(f, 0.3, {Position = UDim2.fromOffset(0, -20), BackgroundTransparency = 1}, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        for _, x in ipairs(f:GetDescendants()) do if x:IsA("TextLabel") then tween(x, 0.25, {TextTransparency = 1}) elseif x:IsA("UIStroke") then tween(x, 0.25, {Transparency = 1}) elseif x:IsA("Frame") then tween(x, 0.25, {BackgroundTransparency = 1}) end end
+        task.delay(0.35, function() if holder.Parent then holder:Destroy() end end)
+    end
+    return lbl, close, st
+end
+local function notify(title, text, col) if not S.Notify then return end; local _, close = toastCard(title, text, col); task.delay(5, close) end
+do
+    local libOwn = {[Win] = true, [Shadow] = true, [Tog] = true, [Toasts] = true}; local MONT = "rbxasset://fonts/families/Montserrat.json"
+    local function glassify(o)
+        if libOwn[o] or not o:IsA("GuiObject") or o:GetAttribute("NoGlass") or o:GetAttribute("Glassed") then return end
+        o:SetAttribute("Glassed", true)
+        local function refont(d) if d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") then pcall(function() d.FontFace = Font.new(MONT, d.FontFace.Weight, d.FontFace.Style) end) end end
+        refont(o); for _, d in ipairs(o:GetDescendants()) do refont(d) end; o.DescendantAdded:Connect(function(d) task.defer(refont, d) end)
+        if o.BackgroundTransparency >= 0.95 then return end
+        o.BackgroundColor3 = WHITE; glassy(o, 0.04)
+        if o:IsA("Frame") then local g = inst("UIGradient", {Rotation = 90}, o); painter(function() g.Color = ColorSequence.new(C.bg:Lerp(WHITE, 0.16), C.bg) end) else painter(function() o.BackgroundColor3 = C.bg:Lerp(WHITE, 0.1) end) end
+        local c = o:FindFirstChildOfClass("UICorner"); if c then c.CornerRadius = UDim.new(0, 12) else corner(o, 12) end
+        for _, s in ipairs(o:GetChildren()) do if s:IsA("UIStroke") then s:Destroy() end end
+        rim(o, 0.8)
+    end
+    conn(Gui.ChildAdded, function(c) task.defer(glassify, c) end); task.defer(function() for _, c in ipairs(Gui:GetChildren()) do glassify(c) end end)
+end
+local function applyTheme()
+    loadTheme()
+    for _, t in ipairs(themed) do pcall(function() t[1][t[2]] = C[t[3]] end) end
+    for _, g in ipairs(grads) do g.Color = ColorSequence.new(C.clay, C.accent2) end
+    for _, gp in ipairs(glassParts) do gp[1].BackgroundTransparency = math.clamp(TH.glass / 100 + gp[2], 0, 0.95) end
+    for _, f in ipairs(painters) do pcall(f) end
+    paintTabs(); for _, f in ipairs(UI.repaint) do pcall(f) end
+    pcall(function() writefile(THEME_FILE, Http:JSONEncode(TH)) end)
+end
+H.applyTheme = applyTheme
+task.defer(function()
+    local T = UI.tab("Theme", 999); T:section("Preset")
+    local names = {}; for _, p in ipairs(PRESETS) do names[#names + 1] = p.name end
+    local repaintPickers = {}
+    T:choice("Theme", "preset", names, function() TH.primary, TH.secondary = nil, nil; applyTheme(); for _, f in ipairs(repaintPickers) do f() end end, "Shared by all hubs.", TH)
+    T:slider("Glass (%)", "glass", 5, 45, 1, function() applyTheme() end, nil, TH)
+    local function picker(label, key)
+        T:section(label); local hsv = {}; local function cur() return key == "primary" and C.clay or C.accent2 end
+        local function readHSV() local h, s, v = cur():ToHSV(); hsv.h, hsv.s, hsv.v = math.floor(h * 360 + 0.5), math.floor(s * 100 + 0.5), math.floor(v * 100 + 0.5) end
+        readHSV(); local f = row(T, 40); lbl(f, "Colour")
+        local sw = inst("Frame", {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, 0), Size = UDim2.fromOffset(48, 24), BorderSizePixel = 0, BackgroundColor3 = cur()}, f); corner(sw, "pill"); rim(sw, 0.55)
+        local box = th(inst("TextBox", {Text = "", FontFace = face(MED), TextSize = 12, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -70, 0.5, 0), Size = UDim2.fromOffset(88, 24), ClearTextOnFocus = false}, f), "TextColor3", "text"); corner(box, "pill"); liquid(box)
+        local paints = {}; local function push(c) TH[key] = c:ToHex(); applyTheme(); sw.BackgroundColor3 = c; box.Text = "#" .. c:ToHex():upper() end
+        local function fromHSV() push(Color3.fromHSV(hsv.h / 360, hsv.s / 100, hsv.v / 100)) end
+        paints[#paints + 1] = T:slider("Hue", "h", 0, 360, 1, fromHSV, nil, hsv)
+        paints[#paints + 1] = T:slider("Saturation", "s", 0, 100, 1, fromHSV, nil, hsv)
+        paints[#paints + 1] = T:slider("Brightness", "v", 0, 100, 1, fromHSV, nil, hsv)
+        box.FocusLost:Connect(function() local c = hex((box.Text:gsub("#", ""))); if c then push(c); readHSV(); for _, p in ipairs(paints) do p() end end end)
+        local function repaint() readHSV(); for _, p in ipairs(paints) do p() end; sw.BackgroundColor3 = cur(); box.Text = "#" .. cur():ToHex():upper() end
+        repaint(); repaintPickers[#repaintPickers + 1] = repaint
+    end
+    picker("Primary", "primary"); picker("Secondary", "secondary")
+    T:button("Reset colours", function() TH.primary, TH.secondary = nil, nil; applyTheme(); for _, f in ipairs(repaintPickers) do f() end end)
+    paintTabs()
+end)
+
+-- Store UI globally so feat2/feat3 can use it
+_G.RinnHUB_UI = UI
+_G.RinnHUB_Win = Win
+_G.RinnHUB_Gui = Gui
+_G.RinnHUB_Side = Side
+_G.RinnHUB_Pages = Pages
+_G.RinnHUB_T = nil -- Will be set by feat2
+end
