@@ -1,5 +1,5 @@
--- [RinnHUB LOADER - CHUNKED EDITION]
--- Optimized for Minification & All Executors - Dec 08, 2026
+-- [RinnHUB LOADER - REVISED CHUNKED SYSTEM]
+-- Added Error Handling & Debugging - Dec 08, 2026
 
 if game.GameId ~= 9979684281 then return end
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -134,19 +134,58 @@ do
 end
 if not key_valid then return end
 
--- ===== CHUNKED LOADING SYSTEM =====
+-- ===== IMPROVED CHUNKED LOADING WITH ERROR HANDLING =====
 local parts = {}
+local repoBase = "https://raw.githubusercontent.com/RinnHUB/scriptguwahh/main/"
+
 for i = 1, 3 do
-    local s, c = pcall(game.HttpGet, game, "https://raw.githubusercontent.com/RinnHUB/scriptguwahh/main/feat" .. i .. ".lua")
-    if s then parts[#parts + 1] = c else warn("[RinnHUB] Failed to load feat" .. i .. ".lua") end
+    local fileName = "feat" .. i .. ".lua"
+    local fullUrl = repoBase .. fileName
+    
+    print("[RinnHUB] Fetching " .. fileName .. "...")
+    local success, content = pcall(game.HttpGet, game, fullUrl)
+    
+    if success and content and #content > 100 then
+        parts[#parts + 1] = content
+        print("[RinnHUB] ✓ " .. fileName .. " loaded (" .. #content .. " bytes)")
+    else
+        warn("[RinnHUB] ✗ FAILED to load " .. fileName .. "! Error: " .. tostring(content))
+        -- Show error on screen so user knows
+        local errGui = inst("ScreenGui", {Name = "RinnHUB_Error", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 999}, HUI)
+        local errFrame = inst("Frame", {Size = UDim2.fromOffset(400, 100), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(200, 50, 50), BorderSizePixel = 0}, errGui)
+        inst("UICorner", {CornerRadius = UDim.new(0, 12)}, errFrame)
+        inst("TextLabel", {Text = "ERROR: Failed to load " .. fileName .. "\nCheck GitHub URL or internet connection", FontFace = font(), TextSize = 16, TextColor3 = Color3.new(1,1,1), BackgroundTransparency = 1, Size = UDim2.new(1, -20, 1, -20), Position = UDim2.fromOffset(10, 10), TextWrapped = true}, errFrame)
+        return -- Stop execution
+    end
 end
 
-local fullCode = table.concat(parts)
-writefile("RinnHUB_Cache_Full.lua", fullCode) -- Cache locally for faster reloads
+-- Combine all parts
+local fullCode = table.concat(parts, "\n\n")
+print("[RinnHUB] Total code size: " .. #fullCode .. " bytes")
 
-local f = loadstring(fullCode)
-if f then 
-    f(H, Players, UIS, TS, Http, RS, RunS, Lighting, LP, HUI, conn, inst, loop, S, save)
-else 
-    warn("[RinnHUB] Failed to compile features. Try re-executing.")
+-- Save cache for faster reloads
+pcall(function() writefile("RinnHUB_Cache_Full.lua", fullCode) end)
+
+-- Execute with error handling
+local func, compileErr = loadstring(fullCode)
+if func then
+    print("[RinnHUB] Compilation successful! Executing...")
+    local execSuccess, execErr = pcall(func, H, Players, UIS, TS, Http, RS, RunS, Lighting, LP, HUI, conn, inst, loop, S, save)
+    if not execSuccess then
+        warn("[RinnHUB] EXECUTION ERROR: " .. tostring(execErr))
+        -- Show execution error
+        local errGui = inst("ScreenGui", {Name = "RinnHUB_ExecError", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 999}, HUI)
+        local errFrame = inst("Frame", {Size = UDim2.fromOffset(500, 150), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(200, 50, 50), BorderSizePixel = 0}, errGui)
+        inst("UICorner", {CornerRadius = UDim.new(0, 12)}, errFrame)
+        inst("TextLabel", {Text = "EXECUTION ERROR:\n" .. tostring(execErr), FontFace = font(), TextSize = 14, TextColor3 = Color3.new(1,1,1), BackgroundTransparency = 1, Size = UDim2.new(1, -20, 1, -20), Position = UDim2.fromOffset(10, 10), TextWrapped = true}, errFrame)
+    else
+        print("[RinnHUB] ✓ Successfully executed!")
+    end
+else
+    warn("[RinnHUB] COMPILATION ERROR: " .. tostring(compileErr))
+    -- Show compilation error
+    local errGui = inst("ScreenGui", {Name = "RinnHUB_CompError", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 999}, HUI)
+    local errFrame = inst("Frame", {Size = UDim2.fromOffset(500, 150), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(200, 50, 50), BorderSizePixel = 0}, errGui)
+    inst("UICorner", {CornerRadius = UDim.new(0, 12)}, errFrame)
+    inst("TextLabel", {Text = "COMPILATION ERROR:\n" .. tostring(compileErr), FontFace = font(), TextSize = 14, TextColor3 = Color3.new(1,1,1), BackgroundTransparency = 1, Size = UDim2.new(1, -20, 1, -20), Position = UDim2.fromOffset(10, 10), TextWrapped = true}, errFrame)
 end
