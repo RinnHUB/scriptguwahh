@@ -1,0 +1,229 @@
+-- [RinnHUB FEATURES PART 2: GAME LOGIC I]
+return function(H, Players, UIS, TS, Http, RS, RunS, Lighting, LP, HUI, conn, inst, loop, S, save)
+
+local UI = _G.RinnHUB_UI; local Win = _G.RinnHUB_Win; local Gui = _G.RinnHUB_Gui
+local C = {}; local WHITE = Color3.new(1,1,1); local MED = Enum.FontWeight.Medium; local SEMI = Enum.FontWeight.SemiBold
+local function face(w) return Font.new("rbxasset://fonts/families/Montserrat.json", w or Enum.FontWeight.Regular) end
+local function th(i, prop, role) i[prop] = C[role] return i end -- Simplified th for this part
+local function notify(title, text, col) end -- Placeholder, will be overridden if needed
+
+local function HubBody()
+    local Rem = RS:WaitForChild("Remotes"); local Fn, Ev = Rem:WaitForChild("Functions"), Rem:WaitForChild("Events")
+    local DATA = LP:WaitForChild("PlayerData"):WaitForChild("__REFLECT"); local paused = false; local F = {}; H.F = F
+    local function call(name, ...) local r = Fn:FindFirstChild(name); if not r then return false, "missing remote " .. name end; return pcall(r.InvokeServer, r, ...) end
+    local function cash() local ls = LP:FindFirstChild("leaderstats"); local c = ls and ls:FindFirstChild("Cash"); return c and c.Value or 0 end
+    local function miles() local ls = LP:FindFirstChild("leaderstats"); local m = ls and ls:FindFirstChild("Miles"); return m and m.Value or 0 end
+    local function myRoot() local c = LP.Character; return c and c:FindFirstChild("HumanoidRootPart") end
+    local function commas(n) n = math.floor(tonumber(n) or 0); local s = tostring(math.abs(n)):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", ""); return (n < 0 and "-$" or "$") .. s end
+    local function dist(p) local r = myRoot(); return r and p and (p - r.Position).Magnitude or math.huge end
+    
+    H.liveRequire = false
+    task.defer(function()
+        local ok, a = pcall(require, RS.Remotes); local ok2, net = pcall(require, RS.Shared.Network)
+        H.liveRequire = ok and ok2 and type(a) == "table" and type(net) == "table" and net.Remotes == a
+    end)
+
+    local function side(fn, ...)
+        local args, res, done = table.pack(...), nil, false
+        task.spawn(function() res = table.pack(pcall(fn, table.unpack(args, 1, args.n))); done = true end)
+        local t0 = os.clock(); while not done and os.clock() - t0 < 6 do task.wait() end
+        if not (res and res[1]) then return nil, res and res[2] or "timed out" end
+        return table.unpack(res, 2, res.n)
+    end
+    local NEEDS = "needs stronger executor"; local function myCar()
+        for _, c in ipairs(workspace:WaitForChild("__PLAYERCARS"):GetChildren()) do if c:GetAttribute("OwnerUID") == LP.UserId then local seat = c:FindFirstChild("DriveSeat"); if seat and seat.Occupant and seat.Occupant.Parent == LP.Character then return c, true end end end
+        for _, c in ipairs(workspace.__PLAYERCARS:GetChildren()) do if c:GetAttribute("OwnerUID") == LP.UserId and c:GetAttribute("EngineOn") then return c, false end end
+    end
+    local ST = {cash0 = cash(), miles0 = miles(), t0 = os.clock(), jobs = 0, bought = 0, spent = 0, drive = 0}
+    conn(Ev:WaitForChild("DriveEarningsPaid").OnClientEvent, function(n) ST.drive += tonumber(n) or 0 end)
+    H.why = "idle"; local LOG = {}
+    function F.log(msg) table.insert(LOG, 1, os.date("%H:%M") .. " " .. msg); if #LOG > 6 then table.remove(LOG) end end
+    local function jobInfo(f)
+        local t = {f = f, id = f:GetAttribute("Id"), pay = f:GetAttribute("Payment") or 0, exp = f:GetAttribute("EXPReward") or 0, q = f:GetAttribute("Quality") or 0, who = f:GetAttribute("CustomerName") or "?", status = f:GetAttribute("Status"), tasks = 0, done = 0, installs = 0, accepted = f:GetAttribute("AcceptedAt")}
+        local v = f:FindFirstChild("Vehicle"); t.car = v and v:GetAttribute("DisplayName") or "car"
+        local tk = f:FindFirstChild("Tasks"); for _, x in ipairs(tk and tk:GetChildren() or {}) do t.tasks += 1; if x:GetAttribute("IsComplete") then t.done += 1 elseif x:GetAttribute("Type") == "InstallEngineComponent" or x:GetAttribute("IsScrapped") then t.installs += 1 end end
+        return t
+    end
+    function F.offers() local t = {}; local o = DATA:FindFirstChild("CustomerJobs"); o = o and o:FindFirstChild("Offers"); for _, f in ipairs(o and o:GetChildren() or {}) do t[#t + 1] = jobInfo(f) end; return t end
+    function F.active() local t = {}; local o = DATA:FindFirstChild("CustomerJobs"); o = o and o:FindFirstChild("ActiveJobs"); for _, f in ipairs(o and o:GetChildren() or {}) do t[#t + 1] = jobInfo(f) end; return t end
+    local PICK = {["Highest pay"] = function(a, b) return a.pay > b.pay end, ["Most EXP"] = function(a, b) return a.exp > b.exp end, ["Pay per task"] = function(a, b) return a.pay / math.max(a.tasks, 1) > b.pay / math.max(b.tasks, 1) end, ["Fewest tasks"] = function(a, b) if a.tasks == b.tasks then return a.pay > b.pay end; return a.tasks < b.tasks end}
+    function F.bestOffer() local list = {}; for _, j in ipairs(F.offers()) do if j.id and j.pay >= S.JobMinPay and j.status ~= "Expired" then list[#list + 1] = j end end; table.sort(list, PICK[S.JobPick] or PICK["Highest pay"]); return list[1], list end
+    function F.accept(j)
+        local ok, res, msg = call("AcceptCustomerJob", j.id)
+        F.log((ok and res ~= false) and ("Accepted " .. j.who .. "'s " .. j.car .. " (" .. commas(j.pay) .. ")") or ("Couldn't accept " .. j.who .. "'s job"))
+        return ok and res ~= false
+    end
+    local ordered, completed = {}, {}; local jobTarget = {}; F.nextStep, F.nextAccept = 0, 0
+    function F.paceSec() return math.max(S.JobPace or 0, 0) * 60 end
+    function F.stepGap() return F.paceSec() / 24 * (0.6 + math.random() * 0.8) end
+    local function targetFor(id) if not jobTarget[id] then jobTarget[id] = F.paceSec() * (0.85 + math.random() * 0.3) end; return jobTarget[id] end
+    loop(3, function()
+        if paused then return end
+        local act = F.active()
+        for _, j in ipairs(act) do
+            local openFor = j.accepted and (workspace:GetServerTimeNow() - j.accepted) or math.huge
+            local waitLeft = math.max(targetFor(j.id) - openFor, 0)
+            F.handWhy = (S.AutoComplete and j.tasks > 0 and j.done >= j.tasks and waitLeft > 0) and string.format("handing over in %d:%02d", waitLeft // 60, math.floor(waitLeft % 60)) or nil
+            if S.AutoComplete and j.tasks > 0 and j.done >= j.tasks and not completed[j.id] and waitLeft <= 0 then
+                completed[j.id] = true
+                local ok, res, msg = call("CompleteCustomerJob", j.id)
+                if ok and res ~= false then ST.jobs += 1; F.handWhy = nil; F.nextAccept = os.clock() + (F.paceSec() > 0 and math.random(8, 25) or 0); F.log("Handed over " .. j.car .. " (" .. commas(j.pay) .. ")")
+                else completed[j.id] = nil end
+            end
+            if S.AutoOrder and j.installs > 0 and not ordered[j.id] then
+                ordered[j.id] = true
+                local okP, okRes, info = call("PreviewJobParts", j.id)
+                if okP and okRes == true and type(info) == "table" and type(info.Items) == "table" and next(info.Items) then
+                    local ok, res = call("OrderJobParts", j.id); local good = ok and res == true
+                    F.log(good and ("Ordered parts for " .. j.car) or ("Couldn't order parts for " .. j.car))
+                end
+            end
+        end
+        if #act == 0 then F.handWhy = nil end
+        if S.AutoAccept and #act == 0 and os.clock() >= F.nextAccept and not (F.flipTurn and F.flipTurn()) then local j = F.bestOffer(); if j then F.accept(j) end end
+    end)
+    do
+        local CS = game:GetService("CollectionService"); local Ev2 = Rem:WaitForChild("Events")
+        local function jobCar(id) for _, c in ipairs(workspace.__PLAYERCARS:GetChildren()) do if c:GetAttribute("CustomerJobId") == id then return c end end end
+        local function looseFolder() local d = workspace:FindFirstChild("__DEBRIS"); d = d and d:FindFirstChild("LooseParts"); return d and d:FindFirstChild(tostring(LP.UserId)) end
+        local function catOf(p) return p:GetAttribute("EngineCategory") or p:GetAttribute("ChassisPartId") or p.Name end
+        local function isChassis(p) return p:GetAttribute("ChassisPartId") ~= nil or CS:HasTag(p, "ChassisPart") or CS:HasTag(p, "DetachedChassisPart") end
+        local function loose(id, cat) local f = looseFolder(); for _, p in ipairs(f and f:GetChildren() or {}) do if p:GetAttribute("CustomerJobId") and id:find(p:GetAttribute("CustomerJobId"), 1, true) == 1 and (not cat or catOf(p) == cat) then return p end end end
+        local function looseNew(id, cat) local f = looseFolder(); for _, p in ipairs(f and f:GetChildren() or {}) do if p:GetAttribute("CustomerJobId") and id:find(p:GetAttribute("CustomerJobId"), 1, true) == 1 and catOf(p) == cat and p:GetAttribute("IsUsedPart") ~= true then return p end end end
+        local function looseAll(id) local t, f = {}, looseFolder(); for _, p in ipairs(f and f:GetChildren() or {}) do if p:GetAttribute("CustomerJobId") and id:find(p:GetAttribute("CustomerJobId"), 1, true) == 1 then t[#t + 1] = p end end; return t end
+        local function onCar(car, cat) for _, tag in ipairs({"EnginePart", "ChassisPart"}) do for _, p in ipairs(CS:GetTagged(tag)) do if p:IsDescendantOf(car) and catOf(p) == cat then return p end end end end
+        local function blocker(car, msg) if type(msg) ~= "string" then return nil end; msg = msg:gsub("<[^>]->", ""); local n = msg:match("[Rr]emove the (.-) before") or msg:match("[Rr]emove (.-) first"); if not n then return nil end; n = n:gsub(" and %d+ others?$", ""):gsub(" and .+$", ""):gsub("^the ", ""); return onCar(car, (n:gsub(" ", ""))) end
+        local function detach(car, p, depth)
+            local fn = isChassis(p) and "DetachChassisPart" or "DetachEnginePart"; local ok, res, msg = call(fn, p)
+            if ok and (res == true or (res == nil and msg == nil)) then return true end
+            local b = blocker(car, msg); if b and (depth or 0) < 8 and detach(car, b, (depth or 0) + 1) then return detach(car, p, (depth or 0) + 1) end
+            return false
+        end
+        local prereq
+        local function install(car, p, clearWay, id, depth)
+            local fns = p:GetAttribute("WheelCorner") and {"InstallWheel"} or p:GetAttribute("BodyPanelItemId") and {"InstallBodyPanel"} or isChassis(p) and {"InstallChassisPart"} or p:GetAttribute("EngineCategory") and {"InstallEngineComponent"} or {"InstallEngineComponent", "InstallChassisPart", "InstallBodyPanel", "InstallBodyKit", "InstallWheel"}
+            for _ = 1, 6 do
+                local msg; for _, fn in ipairs(fns) do local ok, res, m = call(fn, car, p, p:GetAttribute("WheelCorner")); if ok and res == true then return true end; if type(m) == "string" and (not msg or m:find("first") or m:find("before")) then msg = m end end
+                local b = clearWay and blocker(car, msg); if b then if not detach(car, b) then return false, msg end else local q = id and (depth or 0) < 6 and prereq(id, car, msg, catOf(p)); if not (q and install(car, q, clearWay, id, (depth or 0) + 1)) then return false, msg end end
+                task.wait(0.3)
+            end
+            return false
+        end
+        local function repairing(p) return p:GetAttribute("Repairing") == true end
+        local function busy(id, factor) local n = 0; for _, p in ipairs(looseAll(id)) do if repairing(p) and p:GetAttribute("RepairFactor") == factor then n += 1 end end; return n end
+        local function polish(id, p, factor) if factor == "Wear" and (p:GetAttribute("Rust") or 0) > 0 then factor = "Rust" end; if repairing(p) or busy(id, factor) >= 3 then return factor end; Ev2.RepairPart:FireServer(p, factor, nil); return factor end
+        local function norm(s) return tostring(s):lower():gsub("[^%a]", "") end
+        local function withdraw(id, target, newOnly)
+            for _, it in ipairs(DATA.Inventory:GetChildren()) do
+                local md = it:FindFirstChild("Metadata")
+                if it:GetAttribute("Class") ~= "Vehicles" and md and md:GetAttribute("CustomerJobId") == id and norm(it:GetAttribute("ItemId")):find(norm(target), 1, true) and not (newOnly and md:GetAttribute("IsUsedPart") == true) then
+                    local ok, res = call("WithdrawPart", it:GetAttribute("UUID")); if ok and res then task.wait(1); return newOnly and looseNew(id, target) or loose(id, target) end
+                end
+            end
+        end
+        prereq = function(id, car, msg, own) local n = type(msg) == "string" and msg:gsub("<[^>]->", ""):match("[Ii]nstall the (.-) first"); local cat = n and (n:gsub("[^%w]", "")); if not cat or cat == own or onCar(car, cat) then return end; return loose(id, cat) or withdraw(id, cat) end
+        F.workWhy = nil
+        loop(1, function()
+            if paused or not S.AutoWork then F.workWhy = nil; return end
+            local jf = DATA.CustomerJobs.ActiveJobs:GetChildren()[1]; if not jf then F.workWhy = nil; return end
+            local id = jf:GetAttribute("Id"); local car = jobCar(id)
+            if not car then
+                if not F.flipBusy and DATA:GetAttribute("Location") ~= "PlayerShop" and os.clock() > (F.shopTrip or 0) then F.shopTrip = os.clock() + 15; local h = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid"); if h and h.SeatPart then h.Sit = false; task.wait(0.5) end; call("TravelToLocation", "YourShop") end
+                F.workWhy = "car not in shop"; return
+            end
+            local open, targets, scrapped = {}, {}, {}
+            for _, t in ipairs(jf.Tasks:GetChildren()) do targets[t:GetAttribute("Target")] = t:GetAttribute("Type"); if t:GetAttribute("IsScrapped") then scrapped[t:GetAttribute("Target")] = true end; if not t:GetAttribute("IsComplete") then open[#open + 1] = t end end
+            local why
+            for _, t in ipairs(open) do
+                local ty, cat = t:GetAttribute("Type"), t:GetAttribute("Target")
+                if (ty == "RepairEngineComponent" or ty == "ChargeBattery") and not scrapped[cat] then
+                    local p = loose(id, cat); if p and (p:GetAttribute("Damage") or 0) < 100 then local used = polish(id, p, ty == "ChargeBattery" and "Charge" or "Wear"); why = why or ((used == "Charge" and "charging " or used == "Rust" and "cleaning rust " or "polishing ") .. cat .. " (" .. math.floor(p:GetAttribute("Damage") or 0) .. "%)") end
+                end
+            end
+            local acted = os.clock() < F.nextStep; if acted then why = why or "taking it slow" end
+            for _, t in ipairs(open) do
+                if acted then break end
+                local ty, cat = t:GetAttribute("Type"), t:GetAttribute("Target")
+                if scrapped[cat] then
+                    local on = onCar(car, cat); if on and on:GetAttribute("IsUsedPart") ~= false and (on:GetAttribute("Damage") or 100) < 100 then why = why or ("taking off scrapped " .. cat); acted = detach(car, on)
+                    elseif not on then local p = looseNew(id, cat) or withdraw(id, cat, true); if p then why = why or ("fitting new " .. cat); acted = install(car, p, true, id) else why = why or ("waiting for new " .. cat) end end
+                elseif ty == "InstallEngineComponent" then
+                    local p = loose(id, cat) or withdraw(id, cat); if p then why = why or ("installing " .. cat); acted = install(car, p, true, id) else why = why or ("waiting for " .. cat) end
+                elseif ty == "RepairEngineComponent" or ty == "ChargeBattery" then
+                    local p = loose(id, cat); if not p then local on = onCar(car, cat); if on then why = why or ("taking off " .. cat); acted = detach(car, on) elseif withdraw(id, cat) then acted = true end
+                    elseif (p:GetAttribute("Damage") or 0) >= 100 and not repairing(p) then why = why or ("putting " .. cat .. " back"); acted = install(car, p, true, id) end
+                end
+            end
+            if not acted then for _, p in ipairs(looseAll(id)) do local tt = targets[catOf(p)]; local waiting = ((tt == "RepairEngineComponent" or tt == "ChargeBattery") and (p:GetAttribute("Damage") or 0) < 100) or (scrapped[catOf(p)] and p:GetAttribute("IsUsedPart") == true); if not waiting and not repairing(p) and install(car, p, false, id) then why = why or ("putting " .. catOf(p) .. " back"); acted = true; break end end end
+            if not acted and #looseAll(id) == 0 then
+                for _, it in ipairs(DATA.Inventory:GetChildren()) do
+                    local md = it:FindFirstChild("Metadata"); local item = it:GetAttribute("ItemId"); local oldScrap = scrapped[item] and md and md:GetAttribute("IsUsedPart") == true
+                    if oldScrap and S.TrashScrapped then local ok, res = call("DiscardPart", it:GetAttribute("UUID")); if ok and res ~= false then F.log("Threw away " .. tostring(item)) end
+                    elseif not oldScrap and it:GetAttribute("Class") ~= "Vehicles" and md and md:GetAttribute("CustomerJobId") == id and not onCar(car, item) then if withdraw(id, item) then why = why or ("bringing " .. tostring(item) .. " back"); break end end
+                end
+            end
+            if acted and os.clock() >= F.nextStep then F.nextStep = os.clock() + F.stepGap() end
+            F.workWhy = #open > 0 and (why or "working") or nil
+        end)
+    end
+    loop(4, function() if paused or not S.AutoCollect then return end; for _, d in ipairs(workspace:GetDescendants()) do local id = d:GetAttribute("DeliveryId"); if type(id) == "string" and not d:GetAttribute("MLH_Opened") then local ok, res = call("OpenPartDelivery", id); if ok and res == true then d:SetAttribute("MLH_Opened", true); F.log("Opened delivery") end end end end)
+    local Odds, VehDir; pcall(function() Odds = require(RS.Shared.JunkyardOdds) end); pcall(function() VehDir = require(RS.Shared.Directory.Vehicles) end)
+    function F.junk()
+        local t = {}; local folder = workspace:FindFirstChild("__JUNKYARD"); folder = folder and folder:FindFirstChild("Cars")
+        for _, m in ipairs(folder and folder:GetChildren() or {}) do
+            local rf = m:FindFirstChild("__REFLECT"); local v = rf and rf:FindFirstChild("Value")
+            if v then
+                local R, P, Sc, Pc = v:GetAttribute("Restored") or 0, v:GetAttribute("Profit") or 0, v:GetAttribute("StripCost") or 0, v:GetAttribute("PartsCost") or 0
+                local c = {m = m, restored = R, profit = P, margin = v:GetAttribute("Margin") or 0, price = R - P - Sc - Pc, dir = m:GetAttribute("VehicleId") or m.Name:gsub("^Junkyard_", "")}
+                c.uuid, c.parts = rf:GetAttribute("Uuid"), Pc; local pr = rf:GetAttribute("Price"); if type(pr) == "number" and pr > 0 then c.price = pr end
+                local dirEntry = type(VehDir) == "table" and VehDir[c.dir]; c.name = type(dirEntry) == "table" and (dirEntry.DisplayName or dirEntry.Name) or c.dir
+                if Odds and Odds.CarShare then local sh = side(Odds.CarShare, c.dir); if type(sh) == "number" then c.share = sh end end
+                local sum, n = 0, 0; for _, p in ipairs(rf:GetDescendants()) do local dmg = p:GetAttribute("Damage"); if type(dmg) == "number" then sum += dmg; n += 1 end end
+                c.cond = n > 0 and math.floor(sum / n) or nil; local md = rf:FindFirstChild("Metadata"); c.rust = md and md:GetAttribute("PaintRusted") == true; c.pos = m:GetPivot().Position; t[#t + 1] = c
+            end
+        end
+        return t
+    end
+    local junkTags = {}; local function clearTag(m) local e = junkTags[m]; if e then pcall(e.bb.Destroy, e.bb); pcall(e.hl.Destroy, e.hl); junkTags[m] = nil end end
+    loop(0.5, function()
+        local list = S.JunkESP and F.junk() or {}; local best, seen = nil, {}
+        for _, c in ipairs(list) do if c.price <= cash() and (not best or c.profit > best.profit) then best = c end end
+        for _, c in ipairs(list) do
+            local show = c.profit >= S.JunkMinProfit and (not S.JunkAffordable or c.price <= cash())
+            if show then
+                seen[c.m] = true; local e = junkTags[c.m]
+                if not e then local part = c.m.PrimaryPart or c.m:FindFirstChildWhichIsA("BasePart", true); e = {bb = inst("BillboardGui", {AlwaysOnTop = true, Size = UDim2.fromOffset(230, 70), StudsOffset = Vector3.new(0, 5, 0), Adornee = part}, HUI), hl = inst("Highlight", {FillTransparency = 0.8, OutlineTransparency = 0.2, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop, Adornee = c.m}, HUI)}; e.t = inst("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 13, TextStrokeTransparency = 0.3, RichText = true}, e.bb); junkTags[c.m] = e; H.insts[#H.insts + 1] = e.bb; H.insts[#H.insts + 1] = e.hl end
+                local isBest = best and best.m == c.m; local col = isBest and Color3.fromRGB(255, 214, 90) or (c.profit > 0 and Color3.fromRGB(110, 230, 140) or Color3.fromRGB(255, 120, 110))
+                e.t.TextColor3, e.hl.FillColor, e.hl.OutlineColor = col, col, col
+                e.t.Text = string.format("%s%s\n%s · profit %s (%d%%)\ncondition %s%s%s · %dm", isBest and "★ BEST " or "", c.name, commas(c.price), commas(c.profit), math.floor(c.margin * 100), c.cond and (c.cond .. "%") or "?", c.rust and " · rust" or "", c.share and string.format(" · %.1f%% spawn", c.share * (c.share <= 1 and 100 or 1)) or "", math.floor(dist(c.pos) * 0.28))
+            end
+        end
+        for m in pairs(junkTags) do if not seen[m] or not m.Parent then clearTag(m) end end
+    end)
+    function F.buyJunk(c)
+        local root, h = myRoot(), LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+        if not (root and c.uuid and c.m.Parent) then return false, "car gone" end
+        if h and h.SeatPart then h.Sit = false; task.wait(0.5) end
+        local cf, size = c.m:GetBoundingBox(); root.CFrame = CFrame.new(cf.Position + cf.RightVector * (size.X / 2 + 3) + Vector3.new(0, 2, 0)); task.wait(0.8)
+        local ok, res, msg; for _ = 1, 2 do Ev.JunkyardHold:FireServer(c.uuid, true); task.wait(1.2); ok, res, msg = call("BuyJunkyardCar", c.uuid); if ok and res == true or not tostring(msg or res):find("look") then break end end; Ev.JunkyardHold:FireServer(c.uuid, false)
+        if ok and res == true then ST.bought += 1; ST.spent += c.price; return true end
+        return false, msg or res
+    end
+    local lastBuy, quietSince = 0, os.clock()
+    loop(2, function()
+        if paused or not S.Snipe then quietSince = os.clock(); return end
+        local pick; for _, c in ipairs(F.junk()) do if c.uuid and c.profit >= S.SnipeMinProfit and c.price >= S.SnipeMinPrice and (c.price <= S.SnipeMaxPrice or S.SnipeMaxPrice < S.SnipeMinPrice) and cash() - c.price >= S.SnipeReserve and (not pick or c.profit > pick.profit) then pick = c end end
+        if pick and os.clock() - lastBuy > 7 then lastBuy = os.clock(); local good, msg = F.buyJunk(pick); if good then quietSince = os.clock() end
+        elseif not pick and S.SnipeHop and os.clock() - quietSince > 25 then quietSince = os.clock(); F.hop("any") end
+    end)
+    
+    -- Store shared data for feat3
+    _G.RinnHUB_F = F
+    _G.RinnHUB_ST = ST
+    _G.RinnHUB_LOG = LOG
+    _G.RinnHUB_PAUSED = function() return paused end
+    _G.RinnHUB_SET_PAUSED = function(v) paused = v end
+end
+
+pcall(function() HubBody() end)
+end
