@@ -1,4 +1,4 @@
--- [RinnHUB LOADER]
+-- [RinnHUB LOADER - scriptguwahh]
 -- Fixed for Real/Krnl - Dec 08, 2026
 -- Size: ~15KB | Safe for loadstring
 
@@ -70,7 +70,8 @@ do
     -- Jika key cached valid, langsung load features tanpa UI
     if cached ~= "" and select(1, check(cached)) == true then
         print("[RinnHUB] Cached key valid. Loading features...")
-        local featUrl = "https://raw.githubusercontent.com/RinnHUB/MyLuaScripts/main/features.lua"
+        -- UPDATE URL REPO BARU DI SINI
+        local featUrl = "https://raw.githubusercontent.com/RinnHUB/scriptguwahh/main/features.lua"
         local s, c = pcall(game.HttpGet, game, featUrl)
         if s then
             writefile("RinnHUB_Features_Cache.lua", c)
@@ -116,7 +117,8 @@ do
                 status.Text = "Access granted! Loading features..." status.TextColor3 = GREEN
                 
                 -- Load features via writefile/readfile trick (bypasses loadstring limit)
-                local featUrl = "https://raw.githubusercontent.com/RinnHUB/MyLuaScripts/main/features.lua"
+                -- UPDATE URL REPO BARU DI SINI JUGA
+                local featUrl = "https://raw.githubusercontent.com/RinnHUB/scriptguwahh/main/features.lua"
                 local s, c = pcall(game.HttpGet, game, featUrl)
                 if s then
                     writefile("RinnHUB_Features_Cache.lua", c)
