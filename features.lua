@@ -1,6 +1,16 @@
--- [RinnHUB FEATURES - FIXED FOR REAL/KRNL]
+-- [RinnHUB FEATURES - SAFETY NET EDITION]
 -- DO NOT EXECUTE DIRECTLY. LOAD VIA LOADER.LUA
 return function(H, Players, UIS, TS, Http, RS, RunS, Lighting, LP, HUI, conn, inst)
+
+-- ✅ DEBUG VISUAL: Munculkan kotak merah kecil dulu buat ngecek apakah script jalan
+local debugFrame = Instance.new("Frame")
+debugFrame.Size = UDim2.fromOffset(50, 50)
+debugFrame.Position = UDim2.fromScale(0, 0)
+debugFrame.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+debugFrame.BorderSizePixel = 0
+debugFrame.Parent = HUI or game:GetService("CoreGui")
+debugFrame.Name = "RinnHUB_Debug_" .. math.random(1000,9999)
+task.delay(3, function() pcall(function() debugFrame:Destroy() end) end)
 
 -- Helper functions from loader that are needed here
 local function loop(dt, f) task.spawn(function() while H.alive do local ok, e = xpcall(f, debug.traceback) if not ok then H.lastErr = e end task.wait(dt) end end) end
@@ -1588,6 +1598,10 @@ notify("Mechanic Legends Hub", (UIS.KeyboardEnabled and "Ready · RightShift men
 task.delay(1.5, notify, "Executor check", (H.liveRequire and "" or "Some car features won't work on this executor. ") .. "See Extras → Your executor for what works and what doesn't.", C.clay)
 print("[RinnHUB] Mechanic Legends Hub loaded")
 end
-HubBody()
+
+-- ✅ SAFETY NET: Bungkus HubBody dengan pcall & panggil segera
+pcall(function()
+    HubBody()
+end)
 
 end -- End of return function wrapper
